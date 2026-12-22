@@ -1,0 +1,1121 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#005CE6">
+  <meta name="description" content="DompetKu: catat pemasukan, pengeluaran, transfer, budget bulanan, dan target tabungan langsung di browser tanpa backend.">
+  <title>DompetKu - Catatan Keuangan Pribadi</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"></noscript>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="app-frame">
+    <!-- Global live status / confirmation / error region -->
+    <div id="global-toast" class="toast-region" role="status" aria-live="polite" hidden></div>
+
+    <!-- =========================================================
+         PIN LOCK OVERLAY (Optional local security)
+         ========================================================= -->
+    <div id="pin-lock-overlay" class="pin-lock-overlay" role="dialog" aria-modal="true" aria-labelledby="pin-lock-title" hidden>
+      <div class="pin-lock-card">
+        <div class="pin-lock-icon" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+            <rect x="5" y="11" width="14" height="10" rx="2" stroke="currentColor" stroke-width="2"/>
+            <path d="M8 11V8a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <h2 id="pin-lock-title" class="ob-heading-center" style="margin-bottom:6px">DompetKu Terkunci</h2>
+        <p class="card-muted-label" style="margin-bottom:16px">Masukkan PIN lokal untuk membuka catatan keuanganmu.</p>
+        <form id="pin-unlock-form">
+          <label for="pin-unlock-input" class="sr-only">PIN Keamanan</label>
+          <input id="pin-unlock-input" type="password" inputmode="numeric" maxlength="6" class="form-input pin-input-center" placeholder="••••" autocomplete="off" required>
+          <p id="pin-unlock-error" class="form-error" role="alert" hidden></p>
+          <button type="submit" class="btn-primary-full" style="margin-top:12px">Buka Kunci</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         ONBOARDING FLOW (First-run setup)
+         ========================================================= -->
+    <main id="onboarding-view" class="onboarding-view" hidden>
+      <!-- Step 1: Financial Profile -->
+      <section id="onboarding-step-1" class="onboarding-step" aria-labelledby="ob-step1-title">
+        <div class="ob-brand-row">
+          <img src="./icon.svg" alt="Logo DompetKu" width="36" height="36" class="brand-logo" fetchpriority="high">
+          <span class="brand-name">DompetKu</span>
+        </div>
+
+        <form id="onboarding-form" novalidate>
+          <div class="ob-block">
+            <h1 id="ob-step1-title" class="ob-heading">Apa mata uang utama kamu?</h1>
+            <p class="ob-subtext">Tentukan mata uang untuk pencatatan transaksi kamu.</p>
+            <label for="ob-currency" class="sr-only">Mata uang utama</label>
+            <select id="ob-currency" name="currency" class="form-select">
+              <option value="IDR">Indonesian Rupiah (IDR)</option>
+              <option value="USD">US Dollar (USD)</option>
+              <option value="SGD">Singapore Dollar (SGD)</option>
+            </select>
+          </div>
+
+          <div class="ob-block">
+            <label for="ob-name" class="ob-label-title">Nama panggilan kamu</label>
+            <p class="ob-subtext">Dipakai untuk sapaan di halaman beranda.</p>
+            <input id="ob-name" name="name" type="text" class="form-input" placeholder="Contoh: Raka" maxlength="16" autocomplete="given-name">
+          </div>
+
+          <div class="ob-block">
+            <h2 class="ob-label-title">Pakai akun apa?</h2>
+            <p class="ob-subtext">Pilih akun finansial utama yang kamu gunakan.</p>
+            <div id="ob-accounts-grid" class="chip-group" role="group" aria-label="Pilihan akun finansial"></div>
+            <div class="ob-custom-account-row">
+              <button type="button" id="btn-toggle-custom-account" class="chip-add-btn">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10" fill="#F5B731"/>
+                  <path d="M12 8V16M8 12H16" stroke="#1E293B" stroke-width="2.2" stroke-linecap="round"/>
+                </svg>
+                <span>Pilih akun lain</span>
+              </button>
+            </div>
+            <div id="custom-account-box" class="inline-add-box" hidden>
+              <label for="ob-custom-account-input" class="sr-only">Nama akun tambahan</label>
+              <input id="ob-custom-account-input" type="text" class="form-input" placeholder="Nama bank atau e-wallet..." maxlength="28">
+              <button type="button" id="btn-add-custom-account" class="btn-secondary-sm">Tambah</button>
+            </div>
+          </div>
+
+          <div class="ob-block">
+            <h2 class="ob-label-title">Berapa budget yang bisa kamu sisihkan per bulan?</h2>
+            <p class="ob-subtext">Pilih nominal batas pengeluaran bulanan kamu.</p>
+            <div id="ob-budget-chips" class="chip-group" role="group" aria-label="Pilihan budget bulanan">
+              <button type="button" class="choice-chip" data-budget="0" aria-pressed="false">Belum ada</button>
+              <button type="button" class="choice-chip" data-budget="500000" aria-pressed="false">500 rb</button>
+              <button type="button" class="choice-chip is-selected" data-budget="1000000" aria-pressed="true">1 juta</button>
+              <button type="button" class="choice-chip" data-budget="2000000" aria-pressed="false">2 juta</button>
+              <button type="button" class="choice-chip" data-budget="5000000" aria-pressed="false">5 juta</button>
+              <button type="button" class="choice-chip" data-budget="custom" aria-pressed="false">Isi Sendiri</button>
+            </div>
+            <div id="ob-custom-budget-wrap" class="ob-input-prefix-wrap" hidden>
+              <label for="ob-custom-budget" class="sr-only">Nominal budget bulanan sendiri</label>
+              <span class="input-prefix" aria-hidden="true">Rp</span>
+              <input id="ob-custom-budget" type="number" min="0" step="any" inputmode="decimal" class="form-input with-prefix" placeholder="Masukkan batas budget bulanan">
+            </div>
+          </div>
+
+          <div class="ob-block">
+            <label for="ob-income" class="ob-label-title">Pemasukan per bulan</label>
+            <div class="ob-input-prefix-wrap">
+              <span class="input-prefix" aria-hidden="true">Rp</span>
+              <input id="ob-income" name="monthlyIncome" type="number" min="0" step="any" inputmode="decimal" class="form-input with-prefix" placeholder="Masukkan pemasukan (opsional)">
+            </div>
+          </div>
+
+          <p id="ob-step1-error" class="form-error" role="alert" hidden></p>
+
+          <div class="ob-sticky-footer">
+            <button type="submit" class="btn-primary-full">Simpan &amp; Lanjutkan</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Step 2: Optional History Import -->
+      <section id="onboarding-step-2" class="onboarding-step onboarding-step-center" aria-labelledby="ob-step2-title" hidden>
+        <div class="ob-center-content">
+          <h1 id="ob-step2-title" class="ob-heading-center">Sudah punya riwayat transaksi?</h1>
+          <p class="ob-subtext-center">Impor file JSON cadangan DompetKu atau file CSV mutasi rekening agar riwayat transaksimu langsung tercatat sekaligus.</p>
+
+          <div class="ob-illustration" aria-hidden="true">
+            <svg width="210" height="170" viewBox="0 0 210 170" fill="none">
+              <ellipse cx="105" cy="150" rx="68" ry="10" fill="#E2E8F0"/>
+              <rect x="44" y="34" width="122" height="96" rx="18" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+              <rect x="58" y="50" width="54" height="10" rx="5" fill="#005CE6"/>
+              <rect x="58" y="70" width="92" height="8" rx="4" fill="#E2E8F0"/>
+              <rect x="58" y="86" width="76" height="8" rx="4" fill="#E2E8F0"/>
+              <rect x="58" y="102" width="60" height="8" rx="4" fill="#E2E8F0"/>
+              <rect x="132" y="20" width="44" height="34" rx="10" fill="#15803D"/>
+              <text x="154" y="42" text-anchor="middle" fill="#FFFFFF" font-family="Plus Jakarta Sans, sans-serif" font-weight="700" font-size="16">Rp</text>
+              <rect x="26" y="74" width="52" height="44" rx="12" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="2"/>
+              <path d="M38 106L48 96L54 101L66 86" stroke="#005CE6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M60 86H66V92" stroke="#005CE6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+
+          <input id="ob-import-file" type="file" accept=".json,.csv" class="sr-only">
+          <p id="ob-import-status" class="import-feedback" role="status" hidden></p>
+        </div>
+
+        <div class="ob-actions-stack">
+          <button type="button" id="btn-ob-import" class="btn-primary-full">Impor Riwayat Transaksi</button>
+          <button type="button" id="btn-ob-skip" class="btn-ghost-full">Nanti Saja</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- =========================================================
+         MAIN APP SHELL
+         ========================================================= -->
+    <div id="main-shell" class="main-shell" hidden>
+      <!-- Top Header (shown on primary tabs) -->
+      <header class="app-header" id="app-header">
+        <div class="header-left">
+          <img src="./icon.svg" alt="DompetKu" width="28" height="28" class="brand-logo" fetchpriority="high">
+          <div class="greeting-wrap" id="header-greeting-wrap">
+            <button type="button" id="btn-edit-name" class="greeting-edit-btn" aria-label="Ubah nama panggilan">
+              <h1 id="header-greeting" class="header-title">Hai, Kamu!</h1>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="header-right">
+          <button type="button" id="btn-shared-mode" class="pill-toggle-btn" aria-pressed="false" title="Buka halaman Mode Bersama">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="9" cy="7" r="4" stroke="currentColor" stroke-width="2"/>
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <span>Bersama</span>
+          </button>
+          <button type="button" id="btn-toggle-theme" class="icon-circle-btn" aria-label="Aktifkan mode gelap" aria-pressed="false" title="Mode Gelap / Terang">
+            <svg id="theme-icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <svg id="theme-icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" hidden>
+              <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="2"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </button>
+          <button type="button" id="btn-open-settings" class="icon-circle-btn" aria-label="Profil dan Bantuan">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" stroke="currentColor" stroke-width="2"/>
+              <path d="M4 20c0-3.314 3.582-6 8-6s8 2.686 8 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Active shared mode notice -->
+      <div id="shared-mode-banner" class="shared-banner" hidden>
+        <span>Mode Bersama aktif: menampilkan dan mencatat transaksi bersama.</span>
+        <button type="button" id="btn-exit-shared" class="shared-banner-close">Matikan</button>
+      </div>
+
+      <!-- Storage/System Error Banner -->
+      <div id="storage-error-banner" class="error-banner" role="alert" hidden></div>
+
+      <!-- Post-save confirmation banner -->
+      <section id="save-confirmation-banner" class="confirm-sheet-banner" aria-live="polite" hidden>
+        <div class="confirm-header">
+          <div class="confirm-title-row">
+            <span class="confirm-check" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                <path d="M5 13l4 4L19 7" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+            <strong id="confirm-count-text">1 transaksi ditambahkan</strong>
+          </div>
+          <div class="confirm-actions">
+            <button type="button" id="btn-confirm-edit" class="text-link-btn">Edit</button>
+            <button type="button" id="btn-confirm-close" class="icon-btn-sm" aria-label="Tutup ringkasan transaksi">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="confirm-body" class="confirm-body"></div>
+      </section>
+
+      <!-- Main Tab Panels -->
+      <main id="app-main" class="app-main">
+        <!-- ================= TAB 1: BERANDA ================= -->
+        <section id="view-beranda" class="tab-panel" aria-label="Beranda">
+          <div class="hero-card">
+            <div class="hero-top-row">
+              <div class="hero-scope-tabs" role="tablist" aria-label="Rentang saldo">
+                <button type="button" role="tab" id="hero-tab-month" class="hero-pill is-active" aria-selected="true" data-scope="month">
+                  <span id="hero-month-label">Desember 2026</span>
+                </button>
+                <button type="button" role="tab" id="hero-tab-total" class="hero-pill" aria-selected="false" data-scope="total">Total Saldo</button>
+              </div>
+              <div class="month-stepper" aria-label="Navigasi bulan">
+                <button type="button" id="btn-prev-month" class="hero-step-btn" aria-label="Bulan sebelumnya">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </button>
+                <button type="button" id="btn-next-month" class="hero-step-btn" aria-label="Bulan berikutnya">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="hero-balance-head">
+              <span class="hero-label">SISA KEUANGAN</span>
+              <button type="button" id="btn-toggle-privacy" class="hero-eye-btn" aria-label="Sembunyikan nominal" aria-pressed="false">
+                <svg id="eye-icon-open" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" stroke="currentColor" stroke-width="2"/>
+                  <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2"/>
+                </svg>
+                <svg id="eye-icon-closed" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" hidden>
+                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-7 0-11-7-11-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 7 11 7a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                  <path d="M1 1l22 22" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </button>
+            </div>
+
+            <button type="button" id="btn-hero-balance-detail" class="hero-amount-btn">
+              <span id="hero-net-amount" class="hero-amount num-tabular">Rp0</span>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+
+            <p id="hero-date-caption" class="hero-caption">Diperbarui Sen 21 Des 2026</p>
+
+            <div class="hero-subcards">
+              <button type="button" id="btn-hero-income" class="hero-subcard">
+                <span class="subcard-badge subcard-badge-in" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                    <path d="M12 5v14M19 12l-7 7-7-7" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+                <span class="subcard-text">
+                  <span class="subcard-label">Pemasukan</span>
+                  <span id="hero-income-amount" class="subcard-val num-tabular">Rp0</span>
+                </span>
+              </button>
+              <button type="button" id="btn-hero-expense" class="hero-subcard">
+                <span class="subcard-badge subcard-badge-out" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                    <path d="M12 19V5M5 12l7-7 7 7" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </span>
+                <span class="subcard-text">
+                  <span class="subcard-label">Pengeluaran</span>
+                  <span id="hero-expense-amount" class="subcard-val num-tabular">Rp0</span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 5 Quick Shortcuts Strip -->
+          <div class="shortcut-strip" role="group" aria-label="Pintasan cepat">
+            <button type="button" class="shortcut-item" data-shortcut="smart">
+              <span class="shortcut-icon shortcut-icon-blue" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <path d="M12 3v18M3 12h18" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>
+                  <circle cx="18" cy="6" r="2.2" fill="#F5B731"/>
+                </svg>
+              </span>
+              <span class="shortcut-label">Catat Pintar</span>
+            </button>
+            <button type="button" class="shortcut-item" data-shortcut="weekly">
+              <span class="shortcut-icon shortcut-icon-navy" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <path d="M11 17l-5-5 5-5M18 17l-5-5 5-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <span class="shortcut-label">Rekap Mingguan</span>
+            </button>
+            <button type="button" class="shortcut-item" data-shortcut="report">
+              <span class="shortcut-icon shortcut-icon-soft" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <path d="M6 18V12M12 18V6M18 18V9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+                </svg>
+              </span>
+              <span class="shortcut-label">Laporan</span>
+            </button>
+            <button type="button" class="shortcut-item" data-shortcut="import">
+              <span class="shortcut-icon shortcut-icon-soft" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke="currentColor" stroke-width="2"/>
+                  <path d="M14 2v6h6M12 18v-6M9 15l3-3 3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <span class="shortcut-label">Impor File</span>
+            </button>
+            <button type="button" class="shortcut-item" data-shortcut="goal">
+              <span class="shortcut-icon shortcut-icon-soft" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/>
+                  <circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="2"/>
+                  <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+                </svg>
+              </span>
+              <span class="shortcut-label">Target</span>
+            </button>
+          </div>
+
+          <!-- Recent Transactions Card -->
+          <section class="surface-card" aria-labelledby="recent-tx-heading">
+            <div class="card-head-row">
+              <h2 id="recent-tx-heading" class="card-title">Transaksi Terakhir</h2>
+              <button type="button" id="btn-see-all-tx" class="icon-link-btn" aria-label="Lihat semua transaksi">
+                <span>Semua</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+            <div id="recent-tx-body"></div>
+          </section>
+
+          <!-- Streak Card -->
+          <section class="surface-card" aria-labelledby="streak-heading">
+            <div class="streak-top-row">
+              <div class="streak-info">
+                <span class="streak-badge-icon" aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                    <path d="M12 21V11" stroke="#15803D" stroke-width="2.2" stroke-linecap="round"/>
+                    <path d="M12 13c-4 0-6-3-6-6 3 0 6 2 6 6z" fill="#15803D"/>
+                    <path d="M12 11c4 0 6-3 6-6-3 0-6 2-6 6z" fill="#22C55E"/>
+                    <path d="M7 21h10" stroke="#9A3412" stroke-width="2.4" stroke-linecap="round"/>
+                  </svg>
+                </span>
+                <div>
+                  <p id="streak-heading" class="card-muted-label">Status pencatatan</p>
+                  <p class="streak-count-line"><strong id="streak-days" class="num-tabular">0</strong> hari beruntun</p>
+                </div>
+              </div>
+              <button type="button" id="btn-streak-detail" class="text-link-btn">Lihat Rincian</button>
+            </div>
+            <div id="streak-action-area" class="streak-actions"></div>
+          </section>
+
+          <!-- Financial Goals Card -->
+          <section class="surface-card" aria-labelledby="goals-heading">
+            <div class="card-head-row">
+              <div class="goal-head-left">
+                <span class="goal-target-icon" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                    <circle cx="12" cy="12" r="9" stroke="#005CE6" stroke-width="2"/>
+                    <circle cx="12" cy="12" r="4.5" stroke="#005CE6" stroke-width="2"/>
+                    <circle cx="12" cy="12" r="1.5" fill="#005CE6"/>
+                  </svg>
+                </span>
+                <div>
+                  <p id="goals-heading" class="card-muted-label">Target Finansial</p>
+                  <p id="goals-subtitle" class="card-sub-bold">Mulai nabung buat impianmu</p>
+                </div>
+              </div>
+              <button type="button" id="btn-new-goal-top" class="text-link-btn">+ Target</button>
+            </div>
+            <div id="goals-list-home"></div>
+          </section>
+
+          <!-- Monthly Budget Overview Card -->
+          <section class="surface-card" aria-labelledby="home-budget-heading">
+            <div class="card-head-row">
+              <h2 id="home-budget-heading" class="card-title">Keuangan Bulan Ini</h2>
+              <button type="button" id="btn-go-budget-tab" class="text-link-btn">Atur Budget</button>
+            </div>
+            <div id="home-budget-body"></div>
+          </section>
+        </section>
+
+        <!-- ================= TAB 2: PENGELUARAN ================= -->
+        <section id="view-pengeluaran" class="tab-panel" aria-label="Pengeluaran" hidden>
+          <div class="page-head-bar">
+            <div class="page-month-nav">
+              <button type="button" id="btn-exp-prev-month" class="icon-btn-sm" aria-label="Bulan sebelumnya">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+              <h2 id="exp-month-title" class="page-title">Desember 2026</h2>
+              <button type="button" id="btn-exp-next-month" class="icon-btn-sm" aria-label="Bulan berikutnya">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+            <button type="button" id="btn-export-exp-csv" class="icon-btn-labeled" aria-label="Unduh laporan pengeluaran CSV">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>CSV</span>
+            </button>
+          </div>
+
+          <div class="exp-total-block">
+            <p class="card-muted-label">Total pengeluaran bulan ini</p>
+            <p id="exp-total-amount" class="exp-big-amount num-tabular">Rp0</p>
+          </div>
+
+          <div class="surface-card">
+            <div class="card-head-row">
+              <h3 class="chart-question-title">Tren pengeluaran 6 bulan terakhir</h3>
+              <span id="exp-avg-pill" class="avg-pill num-tabular">Rata-rata Rp0</span>
+            </div>
+            <div id="exp-trend-chart" class="trend-chart-wrap" aria-label="Grafik tren pengeluaran 6 bulan"></div>
+          </div>
+
+          <div class="segment-tabs" role="tablist" aria-label="Pengelompokan pengeluaran">
+            <button type="button" role="tab" class="segment-tab is-active" data-breakdown="category" aria-selected="true">Kategori</button>
+            <button type="button" role="tab" class="segment-tab" data-breakdown="account" aria-selected="false">Akun</button>
+            <button type="button" role="tab" class="segment-tab" data-breakdown="note" aria-selected="false">Catatan</button>
+          </div>
+
+          <div id="exp-breakdown-container"></div>
+        </section>
+
+        <!-- ================= TAB 3: BUDGET ================= -->
+        <section id="view-budget" class="tab-panel" aria-label="Budget" hidden>
+          <div class="budget-hero-card">
+            <div class="budget-hero-top">
+              <div class="page-month-nav">
+                <button type="button" id="btn-bud-prev-month" class="hero-step-btn" aria-label="Bulan sebelumnya">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </button>
+                <h2 id="bud-month-title" class="budget-month-title">Desember 2026</h2>
+                <button type="button" id="btn-bud-next-month" class="hero-step-btn" aria-label="Bulan berikutnya">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </button>
+              </div>
+              <button type="button" id="btn-budget-info" class="hero-step-btn" aria-label="Cara kerja perhitungan budget">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/>
+                  <path d="M12 16v-4M12 8h.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+                </svg>
+              </button>
+            </div>
+
+            <div class="budget-remaining-row">
+              <div>
+                <p class="hero-label">Sisa budget</p>
+                <p id="bud-remaining-amount" class="hero-amount num-tabular">Rp0</p>
+              </div>
+              <button type="button" id="btn-edit-total-budget" class="hero-edit-btn">Edit</button>
+            </div>
+
+            <div class="budget-bar-track dark-track" aria-hidden="true">
+              <div id="bud-total-bar" class="budget-bar-fill" style="width: 0%"></div>
+            </div>
+
+            <div class="budget-meta-row num-tabular">
+              <span id="bud-used-label">Terpakai Rp0 (0%)</span>
+              <span id="bud-limit-label">dari Rp0</span>
+            </div>
+          </div>
+
+          <div id="bud-status-card" class="budget-status-callout"></div>
+
+          <div class="section-head-row">
+            <h3 class="section-heading">Kategori budget</h3>
+            <button type="button" id="btn-add-cat-budget" class="text-link-btn">+ Tambah</button>
+          </div>
+
+          <div id="bud-categories-list"></div>
+        </section>
+
+        <!-- ================= TAB 4: SEMUA TRANSAKSI ================= -->
+        <section id="view-transaksi" class="tab-panel" aria-label="Semua Transaksi" hidden>
+          <div class="tx-page-header">
+            <h2 class="page-title tx-center-title">Semua Transaksi</h2>
+            <span id="tx-total-count" class="count-pill num-tabular tx-count-corner">0</span>
+          </div>
+
+          <!-- Horizontal pill filter strip matching IMG_2648 -->
+          <div class="filter-pill-strip" role="group" aria-label="Filter transaksi">
+            <button type="button" id="btn-filter-sliders" class="filter-circle-btn" aria-label="Atur ulang semua filter" title="Reset semua filter">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </button>
+            <span class="filter-divider" aria-hidden="true"></span>
+            <button type="button" id="pill-filter-period" class="filter-pill-btn" data-open-filter="period">
+              <span id="label-filter-period">Periode</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button type="button" id="pill-filter-category" class="filter-pill-btn" data-open-filter="category">
+              <span id="label-filter-category">Kategori</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button type="button" id="pill-filter-account" class="filter-pill-btn" data-open-filter="account">
+              <span id="label-filter-account">Akun</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button type="button" id="pill-filter-type" class="filter-pill-btn" data-open-filter="type">
+              <span id="label-filter-type">Tipe</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+
+          <div class="search-wrap" style="margin-top:2px">
+            <label for="tx-search-input" class="sr-only">Cari transaksi</label>
+            <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/>
+              <path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <input id="tx-search-input" type="search" class="search-input" placeholder="Cari catatan, kategori, atau akun...">
+          </div>
+
+          <div id="tx-grouped-list" class="tx-grouped-list"></div>
+        </section>
+
+        <!-- ================= SUB-VIEW: MODE BERSAMA (IMG_2653) ================= -->
+        <section id="view-shared" class="subpage-panel" aria-label="Mode Bersama" hidden>
+          <div class="subpage-hero-blue shared-hero">
+            <div class="subpage-topbar">
+              <button type="button" class="subpage-back-btn" data-subpage-back="beranda" aria-label="Kembali">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+              <span class="sr-only">Mode Bersama</span>
+            </div>
+            <div class="shared-hero-grid">
+              <div class="shared-hero-copy">
+                <h2 class="shared-hero-title">Mode Bersama</h2>
+                <p class="shared-hero-sub">Pantau pengeluaran bareng member lainnya.</p>
+              </div>
+              <div class="shared-hero-art" aria-hidden="true">
+                <svg width="96" height="84" viewBox="0 0 96 84" fill="none">
+                  <circle cx="78" cy="18" r="10" fill="#F5B731"/>
+                  <ellipse cx="26" cy="40" rx="11" ry="22" fill="#22C55E"/>
+                  <rect x="24" y="54" width="4" height="20" fill="#166534"/>
+                  <path d="M28 48L56 26L84 48V74H28V48Z" fill="#EFF6FF"/>
+                  <path d="M22 50L56 22L90 50" stroke="#93C5FD" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+                  <rect x="38" y="52" width="16" height="22" rx="3" fill="#3B82F6"/>
+                  <circle cx="67" cy="54" r="6" fill="#1E3A8A"/>
+                  <circle cx="78" cy="57" r="5" fill="#1E3A8A"/>
+                  <path d="M58 72c0-5 4-9 9-9s9 4 9 9" fill="#0F172A"/>
+                </svg>
+              </div>
+            </div>
+            <div class="shared-info-pill">
+              <span>Kamu tetap memiliki akun dan akses masing-masing.</span>
+              <span class="shared-info-bulb" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.74V16h8v-1.26A7 7 0 0 0 12 2z" fill="#F5B731"/></svg>
+              </span>
+            </div>
+          </div>
+
+          <div class="surface-card" style="margin-top:14px">
+            <div class="card-head-row" style="margin-bottom:10px">
+              <h3 class="card-title">Member</h3>
+              <label class="switch-inline" title="Aktifkan filter transaksi Mode Bersama">
+                <input type="checkbox" id="shared-mode-switch">
+                <span>Filter aktif</span>
+              </label>
+            </div>
+            <div id="shared-members-list" class="shared-members-list"></div>
+            <button type="button" id="btn-add-shared-member" class="btn-primary-full" style="margin-top:10px">+ Tambah Member</button>
+            <p class="card-muted-label" style="margin-top:10px;line-height:1.45">Data member disimpan secara lokal di perangkat ini untuk memantau catatan keuangan bersama.</p>
+          </div>
+
+          <div class="surface-card">
+            <h3 class="card-title" style="text-align:center;margin-bottom:12px">Apa saja yang dapat kamu lihat</h3>
+            <ul class="permission-list">
+              <li class="permission-item is-allow">
+                <span class="perm-icon is-allow" aria-hidden="true">✓</span>
+                <span>Total saldo, transaksi &amp; arus kas</span>
+              </li>
+              <li class="permission-item is-allow">
+                <span class="perm-icon is-allow" aria-hidden="true">✓</span>
+                <span>Arus kas &amp; pengeluaran</span>
+              </li>
+              <li class="permission-item is-allow">
+                <span class="perm-icon is-allow" aria-hidden="true">✓</span>
+                <span>Laporan keuangan</span>
+              </li>
+              <li class="permission-item is-allow">
+                <span class="perm-icon is-allow" aria-hidden="true">✓</span>
+                <span>Melihat pengeluaran member lain</span>
+              </li>
+              <li class="permission-item is-deny">
+                <span class="perm-icon is-deny" aria-hidden="true">✕</span>
+                <span>Budget, tagihan, target, &amp; insight pribadi</span>
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- ================= SUB-VIEW: PROFIL & BANTUAN (IMG_2654, 2656, 2657) ================= -->
+        <section id="view-profil" class="subpage-panel" aria-label="Profil dan Bantuan" hidden>
+          <div class="profile-hero-bg">
+            <div class="subpage-topbar">
+              <button type="button" class="subpage-back-btn" data-subpage-back="beranda" aria-label="Kembali">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+              <h2 class="subpage-topbar-title">Profil &amp; Bantuan</h2>
+              <span style="width:40px" aria-hidden="true"></span>
+            </div>
+          </div>
+
+          <div class="profile-identity-card">
+            <div class="profile-avatar-circle" id="profile-avatar-initials" aria-hidden="true">DK</div>
+            <button type="button" id="btn-go-edit-profile" class="profile-edit-pencil" aria-label="Edit Profil Kamu">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <h3 id="profile-display-name" class="profile-name">Kamu</h3>
+            <p id="profile-display-email" class="profile-meta-line" hidden></p>
+            <p id="profile-display-phone" class="profile-meta-line" hidden></p>
+          </div>
+
+          <!-- Akun Finansialmu -->
+          <div class="surface-card">
+            <div class="card-head-row" style="margin-bottom:10px">
+              <h3 class="card-title">Akun Finansialmu</h3>
+              <button type="button" id="btn-profile-see-accounts" class="icon-link-btn">
+                <span>Semua</span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+            </div>
+            <div id="profile-accounts-groups"></div>
+          </div>
+
+          <!-- Personalisasi -->
+          <div class="surface-card">
+            <h3 class="card-title" style="margin-bottom:6px">Personalisasi</h3>
+            <div class="menu-list">
+              <button type="button" class="menu-row" id="menu-manage-categories">
+                <span class="menu-row-left">
+                  <span class="menu-icon-box" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" stroke="currentColor" stroke-width="2"/><circle cx="7" cy="7" r="1.5" fill="currentColor"/></svg>
+                  </span>
+                  <span>Kategori</span>
+                </span>
+                <span class="menu-row-right"><span class="badge-new-orange">Baru</span><span class="chev">›</span></span>
+              </button>
+              <button type="button" class="menu-row" id="menu-currency">
+                <span class="menu-row-left">
+                  <span class="menu-icon-box" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="2" y="6" width="20" height="12" rx="2" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2.5" stroke="currentColor" stroke-width="2"/></svg>
+                  </span>
+                  <span>Mata Uang Utama</span>
+                </span>
+                <span class="menu-row-right"><span id="menu-currency-badge" class="badge-dark-pill">IDR - Rp</span><span class="chev">›</span></span>
+              </button>
+              <button type="button" class="menu-row" id="menu-theme-toggle">
+                <span class="menu-row-left">
+                  <span class="menu-icon-box" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+                  </span>
+                  <span>Tampilan Aplikasi</span>
+                </span>
+                <span class="menu-row-right"><span id="menu-theme-label" class="card-muted-label">Terang</span><span class="chev">›</span></span>
+              </button>
+              <button type="button" class="menu-row" id="menu-open-shared">
+                <span class="menu-row-left">
+                  <span class="menu-icon-box" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-9.5z" stroke="currentColor" stroke-width="2"/></svg>
+                  </span>
+                  <span>Mode Bersama</span>
+                </span>
+                <span class="menu-row-right"><span class="chev">›</span></span>
+              </button>
+              <button type="button" class="menu-row" id="menu-language">
+                <span class="menu-row-left">
+                  <span class="menu-icon-box" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" stroke="currentColor" stroke-width="2"/></svg>
+                  </span>
+                  <span>Pengaturan Bahasa</span>
+                </span>
+                <span class="menu-row-right"><span class="card-muted-label">Indonesia</span><span class="chev">›</span></span>
+              </button>
+              <button type="button" class="menu-row" id="menu-cycle-date">
+                <span class="menu-row-left">
+                  <span class="menu-icon-box" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="18" rx="2" stroke="currentColor" stroke-width="2"/><path d="M16 2v4M8 2v4M3 10h18" stroke="currentColor" stroke-width="2"/></svg>
+                  </span>
+                  <span>Pengaturan Tanggal</span>
+                </span>
+                <span class="menu-row-right"><span id="menu-cycle-label" class="card-muted-label">Tgl 1</span><span class="chev">›</span></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Keamanan & Kebijakan -->
+          <div class="surface-card">
+            <h3 class="card-title" style="margin-bottom:6px">Keamanan &amp; Kebijakan</h3>
+            <div class="menu-list">
+              <button type="button" class="menu-row" id="menu-security-pin">
+                <span class="menu-row-left">
+                  <span class="menu-icon-box" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="5" y="11" width="14" height="10" rx="2" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="2"/></svg>
+                  </span>
+                  <span>Pengaturan Keamanan</span>
+                </span>
+                <span class="menu-row-right"><span id="menu-pin-status" class="card-muted-label">Nonaktif</span><span class="chev">›</span></span>
+              </button>
+              <button type="button" class="menu-row" id="menu-privacy-local">
+                <span class="menu-row-left">
+                  <span class="menu-icon-box" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+                  </span>
+                  <span>Kebijakan Privasi Lokal</span>
+                </span>
+                <span class="menu-row-right"><span class="chev">›</span></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Export, Import, Reset -->
+          <div class="profile-bottom-actions">
+            <button type="button" id="btn-profile-export" class="profile-action-card">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" stroke="var(--brand-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Ekspor Data</span>
+            </button>
+            <button type="button" id="btn-profile-import" class="profile-action-card">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" stroke="var(--brand-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Impor Data</span>
+            </button>
+            <input id="profile-import-input" type="file" accept=".json,.csv" class="sr-only">
+            <button type="button" id="btn-profile-reset" class="profile-reset-btn">Reset Akun</button>
+            <p class="app-version-label">v1.0.0</p>
+          </div>
+        </section>
+
+        <!-- ================= SUB-VIEW: EDIT PROFIL KAMU (IMG_2655) ================= -->
+        <section id="view-edit-profil" class="subpage-panel" aria-label="Edit Profil Kamu" hidden>
+          <div class="subpage-white-bar">
+            <button type="button" class="subpage-back-dark" data-subpage-back="profil" aria-label="Kembali ke Profil">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <h2 class="page-title">Edit Profil Kamu</h2>
+            <span style="width:40px" aria-hidden="true"></span>
+          </div>
+
+          <div class="edit-profile-wrap">
+            <div class="profile-progress-card">
+              <div class="progress-ring-box" aria-hidden="true">
+                <svg width="54" height="54" viewBox="0 0 54 54">
+                  <circle cx="27" cy="27" r="22" fill="none" stroke="#FDE68A" stroke-width="6"/>
+                  <circle id="profile-progress-arc" cx="27" cy="27" r="22" fill="none" stroke="#F59E0B" stroke-width="6" stroke-linecap="round" stroke-dasharray="138.23" stroke-dashoffset="138.23" transform="rotate(-90 27 27)"/>
+                </svg>
+                <span id="profile-progress-text" class="progress-ring-label num-tabular">0/5</span>
+              </div>
+              <p class="profile-progress-copy">Lengkapi profil agar ringkasan dan pencatatan keuanganmu makin sesuai.</p>
+            </div>
+
+            <form id="edit-profile-form" novalidate>
+              <div class="form-field">
+                <label for="ep-name" class="field-label">Nama Panggilan</label>
+                <input id="ep-name" type="text" class="form-input" maxlength="16" placeholder="Contoh: Raka" required>
+                <span id="ep-name-counter" class="char-counter num-tabular">0/16</span>
+              </div>
+
+              <div class="form-field">
+                <label for="ep-email" class="field-label">Email</label>
+                <input id="ep-email" type="email" class="form-input" placeholder="nama@email.com">
+              </div>
+
+              <div class="form-field">
+                <label for="ep-phone" class="field-label">No. HP</label>
+                <div class="phone-input-wrap">
+                  <span class="phone-prefix">+62</span>
+                  <input id="ep-phone" type="tel" inputmode="numeric" class="form-input phone-field" placeholder="81234567890" maxlength="15">
+                  <button type="button" id="btn-clear-phone" class="phone-clear-btn" aria-label="Hapus nomor HP" hidden>×</button>
+                </div>
+              </div>
+
+              <div class="form-field">
+                <label for="ep-gender" class="field-label">Jenis Kelamin</label>
+                <select id="ep-gender" class="form-select">
+                  <option value="">Pilih jenis kelamin</option>
+                  <option value="Laki-laki">Laki-laki</option>
+                  <option value="Perempuan">Perempuan</option>
+                  <option value="Lainnya">Lainnya</option>
+                </select>
+              </div>
+
+              <div class="form-field">
+                <label for="ep-dob" class="field-label">Tanggal Lahir</label>
+                <input id="ep-dob" type="date" class="form-input">
+              </div>
+
+              <div class="edit-profile-sticky-save">
+                <button type="submit" id="btn-save-edit-profile" class="btn-primary-full">Simpan</button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </main>
+
+      <!-- Bottom Navigation + Center FAB -->
+      <nav class="bottom-nav" id="bottom-nav" aria-label="Navigasi utama">
+        <button type="button" class="nav-tab is-active" data-tab="beranda" aria-current="page">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          </svg>
+          <span>Beranda</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="pengeluaran">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="9" cy="20" r="1.5" fill="currentColor"/>
+            <circle cx="17" cy="20" r="1.5" fill="currentColor"/>
+            <path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.6a1 1 0 0 0 1-.8L21 8H6.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Pengeluaran</span>
+        </button>
+
+        <div class="fab-slot">
+          <button type="button" id="fab-quick-add" class="fab-btn" aria-label="Catat transaksi cepat">
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+              <path d="M13 6v16M5 14h16" stroke="#1E293B" stroke-width="2.8" stroke-linecap="round"/>
+              <path d="M22 4v4M20 6h4" stroke="#1E293B" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+
+        <button type="button" class="nav-tab" data-tab="budget">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-9-9v9h9z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M15 3.5A9 9 0 0 1 20.5 9H15V3.5z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          </svg>
+          <span>Budget</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="transaksi">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="4" y="3" width="16" height="18" rx="3" stroke="currentColor" stroke-width="2"/>
+            <path d="M8 8h8M8 12h8M8 16h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <span>Transaksi</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- =========================================================
+         BOTTOM SHEET: FILTER TRANSAKSI (Periode, Kategori, Akun, Tipe)
+         ========================================================= -->
+    <div id="filter-sheet-backdrop" class="sheet-backdrop" hidden>
+      <div id="filter-sheet" class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="filter-sheet-title">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <h2 id="filter-sheet-title" class="sheet-title">Filter</h2>
+          <button type="button" id="btn-close-filter-sheet" class="icon-close-btn" aria-label="Tutup filter">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+        <div id="filter-sheet-body" class="filter-sheet-body"></div>
+        <div class="filter-sheet-footer">
+          <button type="button" id="btn-filter-reset" class="btn-outline-lg">Atur ulang</button>
+          <button type="button" id="btn-filter-apply" class="btn-primary-full">Tampilkan transaksi</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         BOTTOM SHEET: CATAT TRANSAKSI CEPAT (+ FAB)
+         ========================================================= -->
+    <div id="quick-add-backdrop" class="sheet-backdrop" hidden>
+      <div id="quick-add-sheet" class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="quick-add-title">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="sheet-head">
+          <div>
+            <h2 id="quick-add-title" class="sheet-title">Catat Transaksi Cepat</h2>
+            <p class="sheet-subtitle">Parser teks lokal di browser tanpa koneksi server</p>
+          </div>
+          <button type="button" id="btn-close-quick-add" class="icon-close-btn" aria-label="Tutup panel catat transaksi">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="sheet-mode-tabs" role="tablist" aria-label="Mode pencatatan">
+          <button type="button" role="tab" class="mode-tab is-active" data-entry-mode="smart" aria-selected="true">Teks Pintar</button>
+          <button type="button" role="tab" class="mode-tab" data-entry-mode="manual" aria-selected="false">Manual</button>
+          <button type="button" role="tab" class="mode-tab" data-entry-mode="file" aria-selected="false">Unggah File</button>
+        </div>
+
+        <!-- Mode 1: Smart Text Parser -->
+        <div id="entry-panel-smart" class="entry-panel">
+          <div class="parser-tips-box">
+            <span>Catat maks. 10 baris sekaligus</span>
+            <span>Sertakan metode bayar (bank atau e-wallet)</span>
+          </div>
+
+          <div class="parser-examples">
+            <p class="parser-examples-title">Contoh cepat (ketuk untuk coba):</p>
+            <div class="example-chips">
+              <button type="button" class="example-chip" data-sample="makan ayam geprek 15k bank jago">makan ayam geprek 15k bank jago</button>
+              <button type="button" class="example-chip" data-sample="rabu kemarin subscribe netflix 65k lewat gopay">rabu kemarin subscribe netflix 65k lewat gopay</button>
+              <button type="button" class="example-chip" data-sample="gaji 3jt masuk bca">gaji 3jt masuk bca</button>
+            </div>
+          </div>
+
+          <form id="smart-entry-form">
+            <label for="smart-text-input" class="sr-only">Ketik kalimat transaksi</label>
+            <textarea id="smart-text-input" class="smart-textarea" rows="3" placeholder="Ketik transaksi kamu, mis: makan ayam geprek 15k bank jago"></textarea>
+
+            <div class="smart-options-row">
+              <label class="checkbox-label">
+                <input type="checkbox" id="smart-shared-check">
+                <span>Tandai sebagai transaksi Mode Bersama</span>
+              </label>
+            </div>
+
+            <div id="smart-preview-list" class="smart-preview-list" aria-live="polite"></div>
+
+            <div class="sheet-footer-actions">
+              <button type="submit" id="btn-save-smart" class="btn-primary-full" disabled>Simpan Transaksi</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Mode 2: Manual Form (supports Expense, Income, Transfer) -->
+        <div id="entry-panel-manual" class="entry-panel" hidden>
+          <form id="manual-entry-form" novalidate>
+            <input type="hidden" id="manual-edit-id" value="">
+            <div class="type-switch-row-3" role="group" aria-label="Jenis transaksi">
+              <button type="button" class="type-pill is-selected" data-tx-type="expense" aria-pressed="true">Pengeluaran</button>
+              <button type="button" class="type-pill" data-tx-type="income" aria-pressed="false">Pemasukan</button>
+              <button type="button" class="type-pill" data-tx-type="transfer" aria-pressed="false">Transfer</button>
+            </div>
+
+            <div class="form-field">
+              <label for="manual-amount" class="field-label">Nominal</label>
+              <div class="ob-input-prefix-wrap">
+                <span class="input-prefix" aria-hidden="true">Rp</span>
+                <input id="manual-amount" type="number" min="0.01" step="any" inputmode="decimal" class="form-input with-prefix" placeholder="0" required>
+              </div>
+            </div>
+
+            <div id="manual-cat-acc-grid" class="form-grid-2">
+              <div class="form-field" id="manual-category-wrap">
+                <label for="manual-category" class="field-label">Kategori</label>
+                <select id="manual-category" class="form-select"></select>
+              </div>
+              <div class="form-field">
+                <label for="manual-account" class="field-label" id="manual-account-label">Akun / Dompet</label>
+                <select id="manual-account" class="form-select"></select>
+              </div>
+              <div class="form-field" id="manual-to-account-wrap" hidden>
+                <label for="manual-to-account" class="field-label">Ke Akun</label>
+                <select id="manual-to-account" class="form-select"></select>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="manual-date" class="field-label">Tanggal</label>
+              <input id="manual-date" type="date" class="form-input" required>
+            </div>
+
+            <div class="form-field">
+              <label for="manual-note" class="field-label">Catatan</label>
+              <input id="manual-note" type="text" class="form-input" placeholder="Contoh: Makan siang ayam geprek" maxlength="100">
+            </div>
+
+            <label class="checkbox-label">
+              <input type="checkbox" id="manual-shared-check">
+              <span>Catat dalam Mode Bersama</span>
+            </label>
+
+            <p id="manual-form-error" class="form-error" role="alert" hidden></p>
+
+            <div class="sheet-footer-actions">
+              <button type="button" id="btn-delete-tx" class="btn-danger-outline" hidden>Hapus</button>
+              <button type="submit" id="btn-save-manual" class="btn-primary-full">Simpan Transaksi</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Mode 3: File / Receipt Upload & Scan -->
+        <div id="entry-panel-file" class="entry-panel" hidden>
+          <div class="upload-actions-row">
+            <label for="receipt-camera-input" class="btn-scan-camera">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M4 7V5a1 1 0 0 1 1-1h2M20 7V5a1 1 0 0 0-1-1h-2M4 17v2a1 1 0 0 0 1 1h2M20 17v2a1 1 0 0 1-1 1h-2M3 12h18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Scan Struk (Kamera)</span>
+            </label>
+            <input id="receipt-camera-input" type="file" accept="image/*" capture="environment" class="sr-only">
+            <label for="quick-file-input" class="btn-upload-alt">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Pilih File</span>
+            </label>
+          </div>
+          <div class="upload-drop-area">
+            <label for="quick-file-input" class="upload-label">
+              <strong>Pilih foto struk, CSV mutasi, atau JSON cadangan</strong>
+              <span>Mendukung .csv, .json, dan gambar (.jpg/.png)</span>
+            </label>
+            <input id="quick-file-input" type="file" accept="image/*,.csv,.json" class="sr-only">
+          </div>
+
+          <div id="file-upload-feedback" class="file-feedback" aria-live="polite"></div>
+
+          <form id="receipt-manual-form" class="receipt-form" hidden>
+            <img id="receipt-preview-img" src="" alt="Pratinjau foto struk yang diunggah" width="320" height="180" class="receipt-preview">
+            <div id="ocr-status-box" class="ocr-status-box" aria-live="polite" hidden></div>
+            <details id="ocr-raw-details" class="ocr-raw-details" hidden>
+              <summary>Lihat teks hasil pembacaan OCR</summary>
+              <pre id="ocr-raw-text" class="ocr-raw-pre"></pre>
+            </details>
+            <div class="form-grid-2">
+              <div class="form-field">
+                <label for="receipt-amount" class="field-label">Total Struk (Rp)</label>
+                <input id="receipt-amount" type="number" min="0.01" step="any" inputmode="decimal" class="form-input" placeholder="15000" required>
+              </div>
+              <div class="form-field">
+                <label for="receipt-account" class="field-label">Akun</label>
+                <select id="receipt-account" class="form-select"></select>
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="form-field">
+                <label for="receipt-category" class="field-label">Kategori</label>
+                <select id="receipt-category" class="form-select"></select>
+              </div>
+              <div class="form-field">
+                <label for="receipt-date" class="field-label">Tanggal Struk</label>
+                <input id="receipt-date" type="date" class="form-input">
+              </div>
+            </div>
+            <div class="form-field">
+              <label for="receipt-note" class="field-label">Catatan Struk</label>
+              <input id="receipt-note" type="text" class="form-input" placeholder="Nama toko atau item">
+            </div>
+            <button type="submit" class="btn-primary-full">Simpan dari Struk</button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         GENERIC MODAL DIALOG
+         ========================================================= -->
+    <div id="modal-backdrop" class="sheet-backdrop" hidden>
+      <div id="generic-modal" class="center-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="sheet-head">
+          <h2 id="modal-title" class="sheet-title">Modal</h2>
+          <button type="button" id="btn-close-modal" class="icon-close-btn" aria-label="Tutup jendela">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+        <div id="modal-body" class="modal-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
